@@ -21,5 +21,6 @@ regexes = [
     '''SuperSecretKeyThatIsAtLeast32CharactersLong!''',
     '''HomePlate4(_PreProd)?''',
     '''Password1-''',
-    '''4633458b-17de-408a-b874-0445c86b69e6'''
+    '''4633458b-17de-408a-b874-0445c86b69e6''',
+    '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.\.\.'''
 ]
