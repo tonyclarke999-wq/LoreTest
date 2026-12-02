@@ -1,6 +1,9 @@
 @description('Azure region for all resources')
 param location string = resourceGroup().location
 
+@description('Azure region for Azure SQL Server (override if primary region restricts SQL provisioning)')
+param sqlLocation string = 'northeurope'
+
 @description('Base prefix used to name Azure resources (lowercase alphanumeric, 3-12 chars)')
 @minLength(3)
 @maxLength(12)
@@ -98,7 +101,7 @@ resource attachmentsContainer 'Microsoft.Storage/storageAccounts/blobServices/co
 
 resource sqlServer 'Microsoft.Sql/servers@2023-08-01-preview' = {
   name: sqlServerName
-  location: location
+  location: sqlLocation
   properties: {
     administratorLogin: sqlAdminLogin
     administratorLoginPassword: sqlAdminPassword
@@ -120,7 +123,7 @@ resource allowAzureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01-prev
 resource sqlDatabase 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
   parent: sqlServer
   name: sqlDbName
-  location: location
+  location: sqlLocation
   sku: {
     name: 'GP_S_Gen5'
     tier: 'GeneralPurpose'
