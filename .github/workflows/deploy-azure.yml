@@ -44,6 +44,7 @@ jobs:
           ENTRA_CLIENT_ID: ${{ secrets.ENTRA_CLIENT_ID }}
           ENTRA_CLIENT_SECRET: ${{ secrets.ENTRA_CLIENT_SECRET }}
         run: |
+          CONTAINER_IMAGE="${CONTAINER_IMAGE,,}"
           PARAMS=(
             "containerImage=$CONTAINER_IMAGE"
             "sqlAdminPassword=$SQL_ADMIN_PASSWORD"
