@@ -30,6 +30,41 @@ namespace LoreTest.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("AzureDevOpsAuthType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AzureDevOpsClientId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AzureDevOpsClientSecret")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("AzureDevOpsDefaultProject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AzureDevOpsDefaultWorkItemType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("AzureDevOpsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("AzureDevOpsOrganizationUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("AzureDevOpsPat")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("AzureDevOpsTenantId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("JiraApiToken")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -41,6 +76,9 @@ namespace LoreTest.Data.Migrations
                     b.Property<string>("JiraEmail")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("JiraEnabled")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("timestamp with time zone");
@@ -213,6 +251,14 @@ namespace LoreTest.Data.Migrations
 
                     b.Property<string>("AssigneeId")
                         .HasColumnType("text");
+
+                    b.Property<string>("AzureDevOpsBugReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AzureDevOpsProject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Components")
                         .HasColumnType("text");
@@ -419,6 +465,26 @@ namespace LoreTest.Data.Migrations
                     b.ToTable("CalendarEventAttendees");
                 });
 
+            modelBuilder.Entity("LoreTest.Data.DataProtectionKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FriendlyName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Xml")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DataProtectionKeys");
+                });
+
             modelBuilder.Entity("LoreTest.Data.DynamicTranslation", b =>
                 {
                     b.Property<int>("Id")
@@ -551,8 +617,23 @@ namespace LoreTest.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AzureDevOpsProject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AzureDevOpsReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("AzureDevOpsWorkItemType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Description")
                         .HasColumnType("text");
+
+                    b.Property<int>("IssueTracker")
+                        .HasColumnType("integer");
 
                     b.Property<string>("JiraReference")
                         .HasMaxLength(500)

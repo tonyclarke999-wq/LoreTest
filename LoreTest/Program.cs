@@ -3,6 +3,7 @@ using LoreTest.Components.Account;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using LoreTest.Data;
+using LoreTest.Utilities;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -10,10 +11,17 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Optionally load secrets from Azure Key Vault when Azure:KeyVaultUri is configured
+builder.Configuration.AddOptionalAzureKeyVault();
 
 // Suppress Server response header to prevent server banner disclosure
 builder.WebHost.ConfigureKestrel(serverOptions =>
@@ -77,6 +85,7 @@ var authBuilder = builder.Services.AddAuthentication(options =>
     });
 
 authBuilder.AddIdentityCookies();
+authBuilder.AddOptionalEntraId(builder.Configuration);
 authBuilder.AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
     {
         options.RequireHttpsMetadata = false;
@@ -94,11 +103,7 @@ authBuilder.AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
         };
     });
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
-builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
-    options.UseNpgsql(connectionString));
-builder.Services.AddScoped<ApplicationDbContext>(p =>
-    p.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext());
+builder.Services.AddLoreTestDatabase(builder.Configuration);
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
@@ -121,8 +126,67 @@ builder.Services.AddScoped<LoreTest.Utilities.UserActivityService>();
 builder.Services.AddScoped<LoreTest.Utilities.CalendarService>();
 builder.Services.AddScoped<ITranslationService, MockTranslationService>();
 builder.Services.AddHttpClient<LoreTest.Utilities.JiraIntegrationService>();
+builder.Services.AddHttpClient<LoreTest.Utilities.AzureDevOpsIntegrationService>();
+builder.Services.AddScoped<LoreTest.Utilities.IssueTrackerServiceFactory>();
+
+// Persist Data Protection keys in ApplicationDbContext so cookies/antiforgery survive container restarts
+builder.Services.AddDataProtection()
+    .SetApplicationName("LoreTest");
+builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp =>
+    new ConfigureOptions<KeyManagementOptions>(options =>
+    {
+        options.XmlRepository = new LoreTest.Utilities.DbContextXmlRepository(
+            sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>());
+    }));
+
+// Configure File Storage provider (Local disk for Standalone, AzureBlob for Azure)
+var storageProvider = builder.Configuration["Storage:Provider"] ?? "Local";
+if (storageProvider.Equals("AzureBlob", StringComparison.OrdinalIgnoreCase))
+{
+    var blobConnStr = builder.Configuration["Storage:AzureBlob:ConnectionString"];
+    var blobContainer = builder.Configuration["Storage:AzureBlob:ContainerName"] ?? "bug-attachments";
+    if (string.IsNullOrWhiteSpace(blobConnStr))
+    {
+        throw new InvalidOperationException("Storage:AzureBlob:ConnectionString must be configured when Storage:Provider is set to AzureBlob.");
+    }
+    builder.Services.AddHttpClient("AzureBlobStorage");
+    builder.Services.AddSingleton<LoreTest.Utilities.IFileStorageService>(sp =>
+        new LoreTest.Utilities.AzureBlobStorageService(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient("AzureBlobStorage"),
+            blobConnStr,
+            blobContainer));
+}
+else
+{
+    builder.Services.AddSingleton<LoreTest.Utilities.IFileStorageService>(sp =>
+    {
+        var env = sp.GetRequiredService<IWebHostEnvironment>();
+        var configuredRoot = builder.Configuration["Storage:Local:RootPath"];
+        var rootPath = !string.IsNullOrWhiteSpace(configuredRoot)
+            ? configuredRoot
+            : Path.Combine(env.WebRootPath, "uploads");
+        return new LoreTest.Utilities.LocalFileStorageService(rootPath, env.WebRootPath);
+    });
+}
+
+// Configure Forwarded Headers when running behind cloud ingress / reverse proxy (Azure Container Apps, App Service, AWS ALB)
+var behindReverseProxy = builder.Configuration.GetValue<bool>("Hosting:BehindReverseProxy");
+if (behindReverseProxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
 
 var app = builder.Build();
+
+if (behindReverseProxy)
+{
+    app.UseForwardedHeaders();
+}
 
 // Add HTTP Security Headers middleware
 app.Use(async (context, next) =>
@@ -162,7 +226,10 @@ else
     app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
+if (!builder.Configuration.GetValue<bool>("Hosting:DisableHttpsRedirection"))
+{
+    app.UseHttpsRedirection();
+}
 
 var supportedCultures = new[] { "en", "fr", "de", "es" };
 var localizationOptions = new RequestLocalizationOptions()
@@ -189,6 +256,7 @@ app.MapRazorComponents<global::LoreTest.Components.App>()
 app.MapAdditionalIdentityEndpoints();
 
 app.MapControllers().DisableAntiforgery();
+app.MapGet("/health", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
 
 app.MapPost("/Culture/SetCulture", ([FromForm] string culture, [FromForm] string returnUrl, HttpContext httpContext) =>
 {

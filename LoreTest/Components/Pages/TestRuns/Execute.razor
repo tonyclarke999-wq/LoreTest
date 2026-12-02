@@ -10,6 +10,7 @@
 @inject UserManager<ApplicationUser> UserManager
 @inject IStringLocalizer<SharedResource> L
 @inject LoreTest.Utilities.JiraIntegrationService JiraService
+@inject LoreTest.Utilities.AzureDevOpsIntegrationService AzureDevOpsService
 @attribute [Authorize]
 
 <PageTitle>@L["ExecuteTestRun"]</PageTitle>
@@ -215,25 +216,55 @@ else
                     else
                     {
                         <div class="alert alert-success">Bug created successfully!</div>
-                        @if (canCreateJiraBug)
+                        @if (availableTrackers.Any() && string.IsNullOrEmpty(newBug.JiraBugReference) && string.IsNullOrEmpty(newBug.AzureDevOpsBugReference))
                         {
                             <div class="card border border-warning shadow-sm mb-3">
-                                <div class="card-header bg-warning text-dark fw-bold d-flex align-items-center">
-                                    <span class="material-symbols-outlined me-2">sync</span> Sync with Jira
+                                <div class="card-header bg-warning text-dark fw-bold d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center">
+                                        <span class="material-symbols-outlined me-2">sync</span>
+                                        <span>Sync with @(selectedTracker == IssueTrackerType.AzureDevOps ? "Azure DevOps" : "Jira")</span>
+                                    </div>
+                                    @if (availableTrackers.Count > 1)
+                                    {
+                                        <select class="form-select form-select-sm w-auto" @bind="selectedTracker">
+                                            @foreach (var t in availableTrackers)
+                                            {
+                                                <option value="@t">@(t == IssueTrackerType.AzureDevOps ? "Azure DevOps" : "Jira")</option>
+                                            }
+                                        </select>
+                                    }
                                 </div>
                                 <div class="card-body bg-light">
-                                    <div class="mb-3">
-                                        <label for="jiraKey" class="form-label fw-bold">Jira Project Key or Parent Issue Reference</label>
-                                        <input id="jiraKey" type="text" class="form-control" @bind="jiraProjectOrIssueKey" placeholder="e.g. PROJ or PROJ-123" />
-                                        <div class="form-text">Specify the Jira project key (like 'PROJ') or link it to a parent issue (like 'PROJ-123').</div>
-                                    </div>
-                                    <button type="button" class="btn btn-primary w-100 fw-bold py-2 d-flex align-items-center justify-content-center" @onclick="CreateJiraBug" disabled="@(isCreatingJiraBug || string.IsNullOrWhiteSpace(jiraProjectOrIssueKey))">
-                                        @if (isCreatingJiraBug)
-                                        {
-                                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                                        }
-                                        Create JIRA Bug
-                                    </button>
+                                    @if (selectedTracker == IssueTrackerType.Jira)
+                                    {
+                                        <div class="mb-3">
+                                            <label for="jiraKey" class="form-label fw-bold">Jira Project Key or Parent Issue Reference</label>
+                                            <input id="jiraKey" type="text" class="form-control" @bind="jiraProjectOrIssueKey" placeholder="e.g. PROJ or PROJ-123" />
+                                            <div class="form-text">Specify the Jira project key (like 'PROJ') or link it to a parent issue (like 'PROJ-123').</div>
+                                        </div>
+                                        <button type="button" class="btn btn-primary w-100 fw-bold py-2 d-flex align-items-center justify-content-center" @onclick="CreateJiraBug" disabled="@(isCreatingJiraBug || string.IsNullOrWhiteSpace(jiraProjectOrIssueKey))">
+                                            @if (isCreatingJiraBug)
+                                            {
+                                                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                            }
+                                            Create JIRA Bug
+                                        </button>
+                                    }
+                                    else if (selectedTracker == IssueTrackerType.AzureDevOps)
+                                    {
+                                        <div class="mb-3">
+                                            <label for="adoTarget" class="form-label fw-bold">Azure DevOps Project or Parent Work Item Reference</label>
+                                            <input id="adoTarget" type="text" class="form-control" @bind="adoTargetReference" placeholder="e.g. MyProject, 42, or full URL" />
+                                            <div class="form-text">Specify the ADO project name or a parent Work Item ID/URL to link it.</div>
+                                        </div>
+                                        <button type="button" class="btn btn-primary w-100 fw-bold py-2 d-flex align-items-center justify-content-center" @onclick="CreateAdoBug" disabled="@isCreatingJiraBug">
+                                            @if (isCreatingJiraBug)
+                                            {
+                                                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                            }
+                                            Create Azure DevOps Work Item
+                                        </button>
+                                    }
                                 </div>
                             </div>
                         }
@@ -248,6 +279,20 @@ else
                                 <a href="@($"{jiraBaseUrl?.TrimEnd('/')}/browse/{newBug.JiraBugReference}")" target="_blank">
                                     @newBug.JiraBugReference
                                 </a>
+                            </div>
+                        }
+                        @if (!string.IsNullOrEmpty(newBug.AzureDevOpsBugReference))
+                        {
+                            <div class="alert alert-info">
+                                Azure DevOps Work Item Created:
+                                @if (!string.IsNullOrEmpty(adoWorkItemUrl))
+                                {
+                                    <a href="@adoWorkItemUrl" target="_blank">#@newBug.AzureDevOpsBugReference</a>
+                                }
+                                else
+                                {
+                                    <span>#@newBug.AzureDevOpsBugReference</span>
+                                }
                             </div>
                         }
                     }
@@ -278,11 +323,14 @@ else
 
     private bool showBugModal = false;
     private bool isBugCreated = false;
-    private bool canCreateJiraBug = false;
     private bool isCreatingJiraBug = false;
     private string? jiraBugError;
     private string? jiraBaseUrl;
     private string jiraProjectOrIssueKey = "";
+    private string? adoWorkItemUrl;
+    private string adoTargetReference = "";
+    private List<IssueTrackerType> availableTrackers = new();
+    private IssueTrackerType selectedTracker = IssueTrackerType.None;
     private Bug newBug = new();
 
     private class FlatStep
@@ -413,9 +461,11 @@ else
             Project = testRun?.Project
         };
         isBugCreated = false;
-        canCreateJiraBug = false;
         jiraBugError = null;
+        adoWorkItemUrl = null;
+        availableTrackers.Clear();
         jiraProjectOrIssueKey = testRun?.Project?.JiraReference ?? "";
+        adoTargetReference = testRun?.Project?.AzureDevOpsReference ?? testRun?.Project?.AzureDevOpsProject ?? "";
         showBugModal = true;
     }
 
@@ -440,9 +490,33 @@ else
         SetStepStatus("Fail");
 
         var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
-        if (settings != null && !string.IsNullOrWhiteSpace(settings.JiraApiToken) && !string.IsNullOrWhiteSpace(settings.JiraBaseUrl))
+        bool jiraReady = settings?.IsJiraConfigured() ?? false;
+        bool adoReady = settings?.IsAzureDevOpsConfigured() ?? false;
+        availableTrackers.Clear();
+
+        var projectTracker = testRun?.Project?.GetEffectiveIssueTracker() ?? IssueTrackerType.None;
+        if (projectTracker == IssueTrackerType.Jira && jiraReady)
         {
-            canCreateJiraBug = true;
+            availableTrackers.Add(IssueTrackerType.Jira);
+            selectedTracker = IssueTrackerType.Jira;
+        }
+        else if (projectTracker == IssueTrackerType.AzureDevOps && adoReady)
+        {
+            availableTrackers.Add(IssueTrackerType.AzureDevOps);
+            selectedTracker = IssueTrackerType.AzureDevOps;
+            if (string.IsNullOrWhiteSpace(adoTargetReference))
+                adoTargetReference = settings?.AzureDevOpsDefaultProject ?? "";
+        }
+        else if (projectTracker == IssueTrackerType.None)
+        {
+            if (jiraReady) availableTrackers.Add(IssueTrackerType.Jira);
+            if (adoReady) availableTrackers.Add(IssueTrackerType.AzureDevOps);
+            if (availableTrackers.Any())
+            {
+                selectedTracker = availableTrackers[0];
+                if (string.IsNullOrWhiteSpace(adoTargetReference))
+                    adoTargetReference = settings?.AzureDevOpsDefaultProject ?? "";
+            }
         }
     }
 
@@ -458,11 +532,41 @@ else
             string newJiraKey = await JiraService.CreateBugAsync(newBug, jiraProjectOrIssueKey, settings);
             newBug.JiraBugReference = newJiraKey;
             
-            // Save to database
             DbContext.Bugs.Update(newBug);
             await DbContext.SaveChangesAsync();
-            
-            canCreateJiraBug = false;
+        }
+        catch (Exception ex)
+        {
+            jiraBugError = ex.Message;
+        }
+        finally
+        {
+            isCreatingJiraBug = false;
+        }
+    }
+
+    private async Task CreateAdoBug()
+    {
+        isCreatingJiraBug = true;
+        jiraBugError = null;
+        try
+        {
+            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+            if (settings == null) return;
+
+            var result = await AzureDevOpsService.CreateBugAsync(
+                newBug,
+                adoTargetReference,
+                settings,
+                testRun?.Project?.AzureDevOpsProject,
+                testRun?.Project?.AzureDevOpsWorkItemType);
+
+            newBug.AzureDevOpsBugReference = result.Reference;
+            newBug.AzureDevOpsProject = result.Project;
+            adoWorkItemUrl = result.WebUrl;
+
+            DbContext.Bugs.Update(newBug);
+            await DbContext.SaveChangesAsync();
         }
         catch (Exception ex)
         {

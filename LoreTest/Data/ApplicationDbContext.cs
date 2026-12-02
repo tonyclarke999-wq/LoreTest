@@ -6,9 +6,21 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LoreTest.Data
 {
-    public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IServiceProvider serviceProvider) : IdentityDbContext<ApplicationUser>(options)
+    public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     {
-        private readonly IServiceProvider _serviceProvider = serviceProvider;
+        private readonly IServiceProvider _serviceProvider;
+
+        public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IServiceProvider serviceProvider)
+            : base(options)
+        {
+            _serviceProvider = serviceProvider;
+        }
+
+        protected ApplicationDbContext(DbContextOptions options, IServiceProvider serviceProvider)
+            : base(options)
+        {
+            _serviceProvider = serviceProvider;
+        }
 
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<UserActivity> UserActivities { get; set; }
@@ -27,6 +39,7 @@ namespace LoreTest.Data
         public DbSet<DynamicTranslation> DynamicTranslations { get; set; }
         public DbSet<CalendarEvent> CalendarEvents { get; set; }
         public DbSet<CalendarEventAttendee> CalendarEventAttendees { get; set; }
+        public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {

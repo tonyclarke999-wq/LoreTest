@@ -6,6 +6,8 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager NavigationManager
 @inject IStringLocalizer<SharedResource> L
+@inject LoreTest.Utilities.JiraIntegrationService JiraService
+@inject LoreTest.Utilities.AzureDevOpsIntegrationService AzureDevOpsService
 @attribute [Authorize(Roles = "Administrator")]
 @rendermode InteractiveServer
 
@@ -70,8 +72,12 @@ else
                 </div>
 
                 <div class="card mb-4">
-                    <div class="card-header bg-dark text-white">
-                        @L["JiraIntegration"]
+                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                        <span>@L["JiraIntegration"]</span>
+                        <div class="form-check form-switch mb-0">
+                            <InputCheckbox id="jiraEnabled" @bind-Value="settings.JiraEnabled" class="form-check-input" />
+                            <label class="form-check-label small" for="jiraEnabled">Enabled</label>
+                        </div>
                     </div>
                     <div class="card-body">
                         <div class="mb-3">
@@ -88,6 +94,94 @@ else
                             <InputText id="jiraApiToken" @bind-Value="settings.JiraApiToken" class="form-control" type="password" />
                             <div class="form-text">@((MarkupString)L["JiraApiTokenHelp"].Value)</div>
                         </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="TestJiraConnection" disabled="@isTestingJira">
+                                @if (isTestingJira)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                                }
+                                Test Jira Connection
+                            </button>
+                        </div>
+                        @if (!string.IsNullOrEmpty(jiraTestMessage))
+                        {
+                            <div class="alert @(jiraTestSuccess ? "alert-success" : "alert-danger") mt-2 mb-0 py-2 small">@jiraTestMessage</div>
+                        }
+                    </div>
+                </div>
+
+                <div class="card mb-4">
+                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                        <span>Azure DevOps Integration</span>
+                        <div class="form-check form-switch mb-0">
+                            <InputCheckbox id="adoEnabled" @bind-Value="settings.AzureDevOpsEnabled" class="form-check-input" />
+                            <label class="form-check-label small" for="adoEnabled">Enabled</label>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label for="adoOrgUrl" class="form-label">Organization URL</label>
+                            <InputText id="adoOrgUrl" @bind-Value="settings.AzureDevOpsOrganizationUrl" class="form-control" placeholder="https://dev.azure.com/your-organization" />
+                            <div class="form-text">Your Azure DevOps organization URL (e.g. <code>https://dev.azure.com/myorg</code>).</div>
+                        </div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-7">
+                                <label for="adoDefaultProject" class="form-label">Default Project</label>
+                                <InputText id="adoDefaultProject" @bind-Value="settings.AzureDevOpsDefaultProject" class="form-control" placeholder="MyProject" />
+                                <div class="form-text">Can be overridden per LoreTest Project.</div>
+                            </div>
+                            <div class="col-md-5">
+                                <label for="adoWorkItemType" class="form-label">Default Work Item Type</label>
+                                <InputText id="adoWorkItemType" @bind-Value="settings.AzureDevOpsDefaultWorkItemType" class="form-control" placeholder="Bug" />
+                                <div class="form-text">Use <code>Bug</code> (Agile/Scrum) or <code>Issue</code> (Basic).</div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="adoAuthType" class="form-label">Authentication Type</label>
+                            <InputSelect id="adoAuthType" @bind-Value="settings.AzureDevOpsAuthType" class="form-select">
+                                <option value="@AzureDevOpsAuthType.Pat">Personal Access Token (PAT)</option>
+                                <option value="@AzureDevOpsAuthType.OAuth">Microsoft Entra ID OAuth (Client Credentials)</option>
+                            </InputSelect>
+                        </div>
+
+                        @if (settings.AzureDevOpsAuthType == AzureDevOpsAuthType.Pat)
+                        {
+                            <div class="mb-3">
+                                <label for="adoPat" class="form-label">Personal Access Token (PAT)</label>
+                                <InputText id="adoPat" @bind-Value="settings.AzureDevOpsPat" class="form-control" type="password" />
+                                <div class="form-text">Requires <strong>Work Items (Read &amp; Write)</strong> scope.</div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="mb-3">
+                                <label for="adoTenantId" class="form-label">Entra ID Tenant ID</label>
+                                <InputText id="adoTenantId" @bind-Value="settings.AzureDevOpsTenantId" class="form-control" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+                            </div>
+                            <div class="mb-3">
+                                <label for="adoClientId" class="form-label">Application (Client) ID</label>
+                                <InputText id="adoClientId" @bind-Value="settings.AzureDevOpsClientId" class="form-control" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+                            </div>
+                            <div class="mb-3">
+                                <label for="adoClientSecret" class="form-label">Client Secret</label>
+                                <InputText id="adoClientSecret" @bind-Value="settings.AzureDevOpsClientSecret" class="form-control" type="password" />
+                                <div class="form-text">Service principal must be added to your Azure DevOps organization with Work Items Read &amp; Write access.</div>
+                            </div>
+                        }
+
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="TestAzureDevOpsConnection" disabled="@isTestingAdo">
+                                @if (isTestingAdo)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                                }
+                                Test Azure DevOps Connection
+                            </button>
+                        </div>
+                        @if (!string.IsNullOrEmpty(adoTestMessage))
+                        {
+                            <div class="alert @(adoTestSuccess ? "alert-success" : "alert-danger") mt-2 mb-0 py-2 small">@adoTestMessage</div>
+                        }
                     </div>
                 </div>
                 <div class="card mb-4">
@@ -143,6 +237,12 @@ else
 @code {
     private AppSettings? settings;
     private string? successMessage;
+    private bool isTestingJira = false;
+    private bool jiraTestSuccess = false;
+    private string? jiraTestMessage;
+    private bool isTestingAdo = false;
+    private bool adoTestSuccess = false;
+    private string? adoTestMessage;
 
     protected override async Task OnInitializedAsync()
     {
@@ -152,6 +252,40 @@ else
             settings = new AppSettings();
             DbContext.AppSettings.Add(settings);
             await DbContext.SaveChangesAsync();
+        }
+    }
+
+    private async Task TestJiraConnection()
+    {
+        if (settings == null) return;
+        isTestingJira = true;
+        jiraTestMessage = null;
+        try
+        {
+            var result = await JiraService.TestConnectionAsync(settings);
+            jiraTestSuccess = result.Success;
+            jiraTestMessage = result.Message;
+        }
+        finally
+        {
+            isTestingJira = false;
+        }
+    }
+
+    private async Task TestAzureDevOpsConnection()
+    {
+        if (settings == null) return;
+        isTestingAdo = true;
+        adoTestMessage = null;
+        try
+        {
+            var result = await AzureDevOpsService.TestConnectionAsync(settings);
+            adoTestSuccess = result.Success;
+            adoTestMessage = result.Message;
+        }
+        finally
+        {
+            isTestingAdo = false;
         }
     }
 

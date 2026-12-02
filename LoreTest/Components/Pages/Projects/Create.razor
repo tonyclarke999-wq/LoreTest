@@ -10,6 +10,7 @@
 @inject IJSRuntime JSRuntime
 @inject IStringLocalizer<SharedResource> L
 @inject LoreTest.Utilities.JiraIntegrationService JiraService
+@inject LoreTest.Utilities.AzureDevOpsIntegrationService AzureDevOpsService
 @attribute [Authorize]
 
 <PageTitle>@L["CreateTestProject"]</PageTitle>
@@ -29,25 +30,75 @@
             </div>
             
             <div class="mb-3">
-                <label for="jiraReference" class="form-label">Jira Reference (e.g. PROJ-123)</label>
-                <div class="input-group">
-                    <InputText id="jiraReference" @bind-Value="Input!.JiraReference" class="form-control" placeholder="PROJ-123" />
-                    <button type="button" class="btn btn-outline-secondary" @onclick="FetchJiraDetails" disabled="@isFetchingJira">
-                        @if (isFetchingJira) {
-                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                        } else {
-                            <span>Fetch from Jira</span>
-                        }
-                    </button>
-                </div>
-                <ValidationMessage For="() => Input!.JiraReference" class="text-danger" />
-                @if (!string.IsNullOrWhiteSpace(jiraUrl))
-                {
-                    <div class="mt-2">
-                        <a href="@jiraUrl" target="_blank">Open Jira Ticket</a>
-                    </div>
-                }
+                <label for="issueTracker" class="form-label">Issue Tracker</label>
+                <InputSelect id="issueTracker" @bind-Value="Input!.IssueTracker" class="form-select">
+                    <option value="@IssueTrackerType.None">None</option>
+                    @if (jiraConfigured || Input!.IssueTracker == IssueTrackerType.Jira)
+                    {
+                        <option value="@IssueTrackerType.Jira">Jira</option>
+                    }
+                    @if (adoConfigured || Input!.IssueTracker == IssueTrackerType.AzureDevOps)
+                    {
+                        <option value="@IssueTrackerType.AzureDevOps">Azure DevOps</option>
+                    }
+                </InputSelect>
+                <div class="form-text">Bugs created under this project will inherit the selected tracker.</div>
             </div>
+
+            @if (Input!.IssueTracker == IssueTrackerType.Jira)
+            {
+                <div class="mb-3">
+                    <label for="jiraReference" class="form-label">Jira Reference (e.g. PROJ-123)</label>
+                    <div class="input-group">
+                        <InputText id="jiraReference" @bind-Value="Input!.JiraReference" class="form-control" placeholder="PROJ-123" />
+                        <button type="button" class="btn btn-outline-secondary" @onclick="FetchJiraDetails" disabled="@isFetchingJira">
+                            @if (isFetchingJira) {
+                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                            } else {
+                                <span>Fetch from Jira</span>
+                            }
+                        </button>
+                    </div>
+                    <ValidationMessage For="() => Input!.JiraReference" class="text-danger" />
+                    @if (!string.IsNullOrWhiteSpace(jiraUrl))
+                    {
+                        <div class="mt-2">
+                            <a href="@jiraUrl" target="_blank">Open Jira Ticket</a>
+                        </div>
+                    }
+                </div>
+            }
+            else if (Input!.IssueTracker == IssueTrackerType.AzureDevOps)
+            {
+                <div class="mb-3">
+                    <label for="adoProject" class="form-label">Azure DevOps Project (optional override)</label>
+                    <InputText id="adoProject" @bind-Value="Input!.AzureDevOpsProject" class="form-control" placeholder="@(defaultAdoProject ?? "Default from Admin Settings")" />
+                </div>
+                <div class="mb-3">
+                    <label for="adoWorkItemType" class="form-label">Work Item Type (optional override)</label>
+                    <InputText id="adoWorkItemType" @bind-Value="Input!.AzureDevOpsWorkItemType" class="form-control" placeholder="@(defaultAdoWorkItemType ?? "Bug")" />
+                </div>
+                <div class="mb-3">
+                    <label for="adoReference" class="form-label">Azure DevOps Work Item Reference (ID or URL)</label>
+                    <div class="input-group">
+                        <InputText id="adoReference" @bind-Value="Input!.AzureDevOpsReference" class="form-control" placeholder="e.g. 42 or full work item URL" />
+                        <button type="button" class="btn btn-outline-secondary" @onclick="FetchAdoDetails" disabled="@isFetchingAdo">
+                            @if (isFetchingAdo) {
+                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                            } else {
+                                <span>Fetch from ADO</span>
+                            }
+                        </button>
+                    </div>
+                    <ValidationMessage For="() => Input!.AzureDevOpsReference" class="text-danger" />
+                    @if (!string.IsNullOrWhiteSpace(adoUrl))
+                    {
+                        <div class="mt-2">
+                            <a href="@adoUrl" target="_blank">Open Azure DevOps Work Item</a>
+                        </div>
+                    }
+                </div>
+            }
             <div class="mb-3" style="margin-bottom: 60px !important;">
                 <label for="description" class="form-label">@L["Description"]</label>
                 <div @ref="editorElement" style="height: 200px;"></div>
@@ -72,6 +123,55 @@
     private string? errorMessage;
     private bool isFetchingJira = false;
     private string? jiraUrl;
+    private bool isFetchingAdo = false;
+    private string? adoUrl;
+    private bool jiraConfigured = false;
+    private bool adoConfigured = false;
+    private string? defaultAdoProject;
+    private string? defaultAdoWorkItemType;
+
+    private async Task FetchAdoDetails()
+    {
+        if (string.IsNullOrWhiteSpace(Input?.AzureDevOpsReference))
+        {
+            errorMessage = "Please enter an Azure DevOps Work Item ID or URL.";
+            return;
+        }
+
+        isFetchingAdo = true;
+        errorMessage = null;
+
+        try
+        {
+            var settings = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(DbContext.AppSettings);
+            if (settings == null || !settings.IsAzureDevOpsConfigured())
+            {
+                errorMessage = "Azure DevOps is not configured/enabled in Admin Settings. The reference will just be saved.";
+                return;
+            }
+
+            var result = await AzureDevOpsService.FetchWorkItemDetailsAsync(Input.AzureDevOpsReference, settings, Input.AzureDevOpsProject);
+            if (result != null)
+            {
+                Input.Title = result.Title;
+                Input.Description = result.Description;
+                if (string.IsNullOrWhiteSpace(Input.AzureDevOpsProject) && !string.IsNullOrWhiteSpace(result.Project))
+                {
+                    Input.AzureDevOpsProject = result.Project;
+                }
+                adoUrl = result.WebUrl;
+                await JSRuntime.InvokeVoidAsync("updateQuillContent", editorElement, Input.Description);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isFetchingAdo = false;
+        }
+    }
 
     private async Task FetchJiraDetails()
     {
@@ -131,7 +231,14 @@
         if (user == null || (user.Role != "Administrator" && user.Role != "Editor"))
         {
             NavigationManager.NavigateTo("/projects");
+            return;
         }
+
+        var settings = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(DbContext.AppSettings);
+        jiraConfigured = settings?.IsJiraConfigured() ?? false;
+        adoConfigured = settings?.IsAzureDevOpsConfigured() ?? false;
+        defaultAdoProject = settings?.AzureDevOpsDefaultProject;
+        defaultAdoWorkItemType = settings?.AzureDevOpsDefaultWorkItemType;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

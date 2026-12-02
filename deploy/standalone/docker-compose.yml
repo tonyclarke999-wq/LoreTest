@@ -1,0 +1,43 @@
+services:
+  loretest-db:
+    image: postgres:16-alpine
+    container_name: loretest-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-loretest}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - loretest-db-data:/var/lib/postgresql/data
+    networks:
+      - loretest-net
+
+  loretest-app:
+    image: ${LORETEST_IMAGE:-ghcr.io/tonyclarke999-wq/loretest:main}
+    container_name: loretest-app
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - Database__Provider=PostgreSql
+      - ConnectionStrings__DefaultConnection=Host=loretest-db;Port=5432;Database=${POSTGRES_DB:-loretest};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      - Storage__Provider=Local
+      - Storage__Local__RootPath=/app/data/uploads
+      - Hosting__BehindReverseProxy=${BEHIND_REVERSE_PROXY:-false}
+      - Hosting__DisableHttpsRedirection=${DISABLE_HTTPS_REDIRECTION:-true}
+      - Jwt__Secret=${JWT_SECRET:?Set a 32+ char JWT_SECRET in .env}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - loretest-uploads:/app/data/uploads
+    depends_on:
+      - loretest-db
+    networks:
+      - loretest-net
+
+networks:
+  loretest-net:
+    driver: bridge
+
+volumes:
+  loretest-db-data:
+  loretest-uploads:

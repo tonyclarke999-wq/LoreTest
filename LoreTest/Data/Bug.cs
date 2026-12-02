@@ -74,6 +74,12 @@ namespace LoreTest.Data
         [StringLength(200)]
         public string? JiraBugReference { get; set; }
 
+        [StringLength(200)]
+        public string? AzureDevOpsBugReference { get; set; }
+
+        [StringLength(200)]
+        public string? AzureDevOpsProject { get; set; }
+
         public ICollection<BugAttachment> Attachments { get; set; } = [];
     }
 
