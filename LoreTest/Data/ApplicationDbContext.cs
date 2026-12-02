@@ -6,9 +6,21 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LoreTest.Data
 {
-    public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IServiceProvider serviceProvider) : IdentityDbContext<ApplicationUser>(options)
+    public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     {
-        private readonly IServiceProvider _serviceProvider = serviceProvider;
+        private readonly IServiceProvider _serviceProvider;
+
+        public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IServiceProvider serviceProvider)
+            : base(options)
+        {
+            _serviceProvider = serviceProvider;
+        }
+
+        protected ApplicationDbContext(DbContextOptions options, IServiceProvider serviceProvider)
+            : base(options)
+        {
+            _serviceProvider = serviceProvider;
+        }
 
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<UserActivity> UserActivities { get; set; }
@@ -25,6 +37,9 @@ namespace LoreTest.Data
         public DbSet<SupportedLanguage> SupportedLanguages { get; set; }
         public DbSet<LocalizationField> LocalizationFields { get; set; }
         public DbSet<DynamicTranslation> DynamicTranslations { get; set; }
+        public DbSet<CalendarEvent> CalendarEvents { get; set; }
+        public DbSet<CalendarEventAttendee> CalendarEventAttendees { get; set; }
+        public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -33,6 +48,21 @@ namespace LoreTest.Data
             builder.Entity<LocalizationField>()
                 .HasIndex(f => f.Key)
                 .IsUnique();
+
+            builder.Entity<CalendarEventAttendee>()
+                .HasKey(a => new { a.EventId, a.UserId });
+
+            builder.Entity<CalendarEventAttendee>()
+                .HasOne(a => a.Event)
+                .WithMany(e => e.Attendees)
+                .HasForeignKey(a => a.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CalendarEvent>()
+                .HasIndex(e => new { e.StartTimeUtc, e.EndTimeUtc });
+
+            builder.Entity<CalendarEvent>()
+                .HasIndex(e => e.OrganizerId);
         }
 
         public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

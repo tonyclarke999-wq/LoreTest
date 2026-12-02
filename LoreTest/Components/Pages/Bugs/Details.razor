@@ -7,6 +7,8 @@
 @inject NavigationManager NavigationManager
 @inject IStringLocalizer<SharedResource> L
 @inject ITranslationService TranslationService
+@inject LoreTest.Utilities.JiraIntegrationService JiraService
+@inject LoreTest.Utilities.AzureDevOpsIntegrationService AzureDevOpsService
 @attribute [Authorize]
 
 <PageTitle>@string.Format(L["BugDetailsTitle"], translatedTitle)</PageTitle>
@@ -77,7 +79,7 @@ else
                         <div class="list-group">
                             @foreach (var attachment in bug.Attachments)
                             {
-                                <a href="@attachment.FilePath" target="_blank" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <a href="/api/attachments/@attachment.Id" target="_blank" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
                                     <span>
                                         <i class="bi bi-file-earmark"></i> @attachment.FileName
                                     </span>
@@ -119,13 +121,56 @@ else
                         <strong>Project:</strong><br />
                         <span class="text-muted small">@(bug.Project?.Title ?? "None")</span>
                     </li>
-                    @if (!string.IsNullOrEmpty(bug.JiraBugReference) && !string.IsNullOrEmpty(jiraBaseUrl))
+                    @if (!string.IsNullOrEmpty(bug.JiraBugReference))
                     {
                         <li class="list-group-item">
                             <strong>Jira Ticket:</strong><br />
-                            <a href="@($"{jiraBaseUrl.TrimEnd('/')}/browse/{bug.JiraBugReference}")" target="_blank" class="small">
-                                @bug.JiraBugReference
-                            </a>
+                            @if (!string.IsNullOrEmpty(jiraBaseUrl))
+                            {
+                                <a href="@($"{jiraBaseUrl.TrimEnd('/')}/browse/{bug.JiraBugReference}")" target="_blank" class="small">
+                                    @bug.JiraBugReference
+                                </a>
+                            }
+                            else
+                            {
+                                <span class="small">@bug.JiraBugReference</span>
+                            }
+                            @if (jiraConfigured)
+                            {
+                                <div class="d-flex gap-1 mt-2">
+                                    <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-0 px-2" @onclick="PushToJira" disabled="@isSyncing">Push Update</button>
+                                    <button type="button" class="btn btn-xs btn-outline-secondary btn-sm py-0 px-2" @onclick="PullFromJira" disabled="@isSyncing">Pull Latest</button>
+                                </div>
+                            }
+                        </li>
+                    }
+                    @if (!string.IsNullOrEmpty(bug.AzureDevOpsBugReference))
+                    {
+                        <li class="list-group-item">
+                            <strong>Azure DevOps Work Item:</strong><br />
+                            @if (!string.IsNullOrEmpty(adoWorkItemUrl))
+                            {
+                                <a href="@adoWorkItemUrl" target="_blank" class="small">
+                                    #@bug.AzureDevOpsBugReference
+                                </a>
+                            }
+                            else
+                            {
+                                <span class="small">#@bug.AzureDevOpsBugReference</span>
+                            }
+                            @if (adoConfigured)
+                            {
+                                <div class="d-flex gap-1 mt-2">
+                                    <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-0 px-2" @onclick="PushToAdo" disabled="@isSyncing">Push Update</button>
+                                    <button type="button" class="btn btn-xs btn-outline-secondary btn-sm py-0 px-2" @onclick="PullFromAdo" disabled="@isSyncing">Pull Latest</button>
+                                </div>
+                            }
+                        </li>
+                    }
+                    @if (!string.IsNullOrEmpty(syncMessage))
+                    {
+                        <li class="list-group-item">
+                            <div class="alert @(syncIsError ? "alert-danger" : syncIsWarning ? "alert-warning" : "alert-success") py-1 px-2 mb-0 small">@syncMessage</div>
                         </li>
                     }
                 </ul>
@@ -173,8 +218,20 @@ else
     private string? translatedActualResult;
     private string? translatedResolution;
     private string? jiraBaseUrl;
+    private string? adoWorkItemUrl;
+    private bool jiraConfigured = false;
+    private bool adoConfigured = false;
+    private bool isSyncing = false;
+    private string? syncMessage;
+    private bool syncIsError = false;
+    private bool syncIsWarning = false;
 
     protected override async Task OnInitializedAsync()
+    {
+        await LoadBugAsync();
+    }
+
+    private async Task LoadBugAsync()
     {
         bug = await DbContext.Bugs
             .Include(b => b.Reporter)
@@ -185,17 +242,137 @@ else
 
         var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
         jiraBaseUrl = settings?.JiraBaseUrl;
+        jiraConfigured = settings?.IsJiraConfigured() ?? false;
+        adoConfigured = settings?.IsAzureDevOpsConfigured() ?? false;
 
         if (bug != null)
         {
+            if (!string.IsNullOrWhiteSpace(bug.AzureDevOpsBugReference))
+            {
+                adoWorkItemUrl = AzureDevOpsService.BuildWebUrl(bug.AzureDevOpsBugReference, settings, bug.AzureDevOpsProject ?? bug.Project?.AzureDevOpsProject);
+            }
+
             var currentCulture = System.Globalization.CultureInfo.CurrentUICulture.Name;
             var fromCulture = bug.OriginalCulture ?? "en";
-            
+
             translatedTitle = await TranslationService.TranslateAsync(bug.Title, fromCulture, currentCulture);
             translatedDescription = await TranslationService.TranslateAsync(bug.Description, fromCulture, currentCulture);
             translatedExpectedResult = bug.ExpectedResult != null ? await TranslationService.TranslateAsync(bug.ExpectedResult, fromCulture, currentCulture) : null;
             translatedActualResult = bug.ActualResult != null ? await TranslationService.TranslateAsync(bug.ActualResult, fromCulture, currentCulture) : null;
             translatedResolution = bug.Resolution != null ? await TranslationService.TranslateAsync(bug.Resolution, fromCulture, currentCulture) : null;
         }
+    }
+
+    private async Task PushToJira()
+    {
+        if (bug == null || string.IsNullOrWhiteSpace(bug.JiraBugReference)) return;
+        isSyncing = true;
+        syncMessage = null;
+        syncIsError = false;
+        syncIsWarning = false;
+        try
+        {
+            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+            if (settings == null) return;
+            var result = await JiraService.UpdateBugAsync(bug, bug.JiraBugReference, settings);
+            syncIsWarning = !string.IsNullOrWhiteSpace(result.Warning);
+            syncMessage = result.Warning ?? $"Pushed update to Jira ({bug.JiraBugReference}).";
+        }
+        catch (Exception ex)
+        {
+            syncIsError = true;
+            syncMessage = ex.Message;
+        }
+        finally { isSyncing = false; }
+    }
+
+    private async Task PullFromJira()
+    {
+        if (bug == null || string.IsNullOrWhiteSpace(bug.JiraBugReference)) return;
+        isSyncing = true;
+        syncMessage = null;
+        syncIsError = false;
+        syncIsWarning = false;
+        try
+        {
+            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+            if (settings == null) return;
+            var details = await JiraService.FetchWorkItemDetailsAsync(bug.JiraBugReference, settings);
+            if (details != null)
+            {
+                bug.Title = details.Title;
+                if (!string.IsNullOrWhiteSpace(details.Description))
+                    bug.Description = details.Description.Replace("<br>", "\n");
+                if (details.Status.HasValue) bug.Status = details.Status.Value;
+                if (details.Priority.HasValue) bug.Priority = details.Priority.Value;
+                await DbContext.SaveChangesAsync();
+                await LoadBugAsync();
+                syncMessage = $"Pulled latest from Jira ({bug.JiraBugReference}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            syncIsError = true;
+            syncMessage = ex.Message;
+        }
+        finally { isSyncing = false; }
+    }
+
+    private async Task PushToAdo()
+    {
+        if (bug == null || string.IsNullOrWhiteSpace(bug.AzureDevOpsBugReference)) return;
+        isSyncing = true;
+        syncMessage = null;
+        syncIsError = false;
+        syncIsWarning = false;
+        try
+        {
+            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+            if (settings == null) return;
+            var result = await AzureDevOpsService.UpdateBugAsync(bug, bug.AzureDevOpsBugReference, settings, bug.AzureDevOpsProject ?? bug.Project?.AzureDevOpsProject);
+            syncIsWarning = !string.IsNullOrWhiteSpace(result.Warning);
+            syncMessage = result.Warning ?? $"Pushed update to Azure DevOps (#{bug.AzureDevOpsBugReference}).";
+        }
+        catch (Exception ex)
+        {
+            syncIsError = true;
+            syncMessage = ex.Message;
+        }
+        finally { isSyncing = false; }
+    }
+
+    private async Task PullFromAdo()
+    {
+        if (bug == null || string.IsNullOrWhiteSpace(bug.AzureDevOpsBugReference)) return;
+        isSyncing = true;
+        syncMessage = null;
+        syncIsError = false;
+        syncIsWarning = false;
+        try
+        {
+            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+            if (settings == null) return;
+            var details = await AzureDevOpsService.FetchWorkItemDetailsAsync(bug.AzureDevOpsBugReference, settings, bug.AzureDevOpsProject ?? bug.Project?.AzureDevOpsProject);
+            if (details != null)
+            {
+                bug.Title = details.Title;
+                if (!string.IsNullOrWhiteSpace(details.Description))
+                    bug.Description = details.Description.Replace("<br>", "\n");
+                if (details.Status.HasValue) bug.Status = details.Status.Value;
+                if (details.Priority.HasValue) bug.Priority = details.Priority.Value;
+                if (details.Severity.HasValue) bug.Severity = details.Severity.Value;
+                if (string.IsNullOrWhiteSpace(bug.AzureDevOpsProject) && !string.IsNullOrWhiteSpace(details.Project))
+                    bug.AzureDevOpsProject = details.Project;
+                await DbContext.SaveChangesAsync();
+                await LoadBugAsync();
+                syncMessage = $"Pulled latest from Azure DevOps (#{bug.AzureDevOpsBugReference}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            syncIsError = true;
+            syncMessage = ex.Message;
+        }
+        finally { isSyncing = false; }
     }
 }

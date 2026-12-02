@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "appPrefix": {
+      "value": "loretest"
+    },
+    "containerImage": {
+      "value": "ghcr.io/tonyclarke999-wq/loretest:main"
+    },
+    "sqlAdminLogin": {
+      "value": "loretestadmin"
+    },
+    "sqlAdminPassword": {
+      "value": "CHANGE_ME_STRONG_SQL_PASSWORD!"
+    },
+    "jwtSecret": {
+      "value": "CHANGE_ME_TO_A_STRONG_32_PLUS_CHAR_SECRET!"
+    },
+    "enableKeyVault": {
+      "value": false
+    },
+    "entraTenantId": {
+      "value": ""
+    },
+    "entraClientId": {
+      "value": ""
+    },
+    "entraClientSecret": {
+      "value": ""
+    }
+  }
+}

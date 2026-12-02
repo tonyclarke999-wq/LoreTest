@@ -9,9 +9,10 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject UserManager<ApplicationUser> UserManager
 @inject NavigationManager NavigationManager
-@inject IWebHostEnvironment Environment
+@inject LoreTest.Utilities.IFileStorageService FileStorage
 @inject IStringLocalizer<SharedResource> L
 @inject LoreTest.Utilities.JiraIntegrationService JiraService
+@inject LoreTest.Utilities.AzureDevOpsIntegrationService AzureDevOpsService
 @attribute [Authorize]
 
 <PageTitle>@L["ReportBug"]</PageTitle>
@@ -34,36 +35,75 @@
                         <div>Bug created successfully in LoreTest!</div>
                     </div>
 
-                    @if (canCreateJiraBug)
+                    @if (availableTrackers.Any() && string.IsNullOrEmpty(bug.JiraBugReference) && string.IsNullOrEmpty(bug.AzureDevOpsBugReference))
                     {
                         <div class="card border border-warning shadow-sm mb-4">
-                            <div class="card-header bg-warning text-dark fw-bold d-flex align-items-center">
-                                <span class="material-symbols-outlined me-2">sync</span> Sync with Jira
+                            <div class="card-header bg-warning text-dark fw-bold d-flex align-items-center justify-content-between">
+                                <div class="d-flex align-items-center">
+                                    <span class="material-symbols-outlined me-2">sync</span>
+                                    <span>Sync with @(selectedTracker == IssueTrackerType.AzureDevOps ? "Azure DevOps" : "Jira")</span>
+                                </div>
+                                @if (availableTrackers.Count > 1)
+                                {
+                                    <select class="form-select form-select-sm w-auto" @bind="selectedTracker">
+                                        @foreach (var t in availableTrackers)
+                                        {
+                                            <option value="@t">@(t == IssueTrackerType.AzureDevOps ? "Azure DevOps" : "Jira")</option>
+                                        }
+                                    </select>
+                                }
                             </div>
                             <div class="card-body bg-light">
-                                <div class="mb-3">
-                                    <label for="jiraKey" class="form-label fw-bold">Jira Project Key or Parent Issue Reference</label>
-                                    <input id="jiraKey" type="text" class="form-control" @bind="jiraProjectOrIssueKey" placeholder="e.g. PROJ or PROJ-123" />
-                                    <div class="form-text">Specify the Jira project key (like 'PROJ') or link it to a parent issue (like 'PROJ-123').</div>
-                                </div>
-                                <button type="button" class="btn btn-primary w-100 fw-bold py-2 d-flex align-items-center justify-content-center" @onclick="CreateJiraBug" disabled="@(isCreatingJiraBug || string.IsNullOrWhiteSpace(jiraProjectOrIssueKey))">
-                                    @if (isCreatingJiraBug)
-                                    {
-                                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                                    }
-                                    else
-                                    {
-                                        <span class="material-symbols-outlined small me-1">sync</span>
-                                    }
-                                    @L["CreateJiraBug"]
-                                </button>
+                                @if (selectedTracker == IssueTrackerType.Jira)
+                                {
+                                    <div class="mb-3">
+                                        <label for="jiraKey" class="form-label fw-bold">Jira Project Key or Parent Issue Reference</label>
+                                        <input id="jiraKey" type="text" class="form-control" @bind="jiraProjectOrIssueKey" placeholder="e.g. PROJ or PROJ-123" />
+                                        <div class="form-text">Specify the Jira project key (like 'PROJ') or link it to a parent issue (like 'PROJ-123').</div>
+                                    </div>
+                                    <button type="button" class="btn btn-primary w-100 fw-bold py-2 d-flex align-items-center justify-content-center" @onclick="CreateJiraBug" disabled="@(isSyncingExternal || string.IsNullOrWhiteSpace(jiraProjectOrIssueKey))">
+                                        @if (isSyncingExternal)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                        }
+                                        else
+                                        {
+                                            <span class="material-symbols-outlined small me-1">sync</span>
+                                        }
+                                        @L["CreateJiraBug"]
+                                    </button>
+                                }
+                                else if (selectedTracker == IssueTrackerType.AzureDevOps)
+                                {
+                                    <div class="mb-3">
+                                        <label for="adoTarget" class="form-label fw-bold">Azure DevOps Project or Parent Work Item Reference</label>
+                                        <input id="adoTarget" type="text" class="form-control" @bind="adoTargetReference" placeholder="e.g. MyProject, 42, or full work item URL" />
+                                        <div class="form-text">Leave as the project name to create a standalone Bug, or provide a parent Work Item ID/URL to link it.</div>
+                                    </div>
+                                    <button type="button" class="btn btn-primary w-100 fw-bold py-2 d-flex align-items-center justify-content-center" @onclick="CreateAdoBug" disabled="@isSyncingExternal">
+                                        @if (isSyncingExternal)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                        }
+                                        else
+                                        {
+                                            <span class="material-symbols-outlined small me-1">sync</span>
+                                        }
+                                        Create Azure DevOps Work Item
+                                    </button>
+                                }
                             </div>
                         </div>
                     }
 
-                    @if (!string.IsNullOrEmpty(jiraBugError))
+                    @if (!string.IsNullOrEmpty(externalSyncError))
                     {
-                        <div class="alert alert-danger mb-4">@jiraBugError</div>
+                        <div class="alert alert-danger mb-4">@externalSyncError</div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(externalSyncWarning))
+                    {
+                        <div class="alert alert-warning mb-4">@externalSyncWarning</div>
                     }
 
                     @if (!string.IsNullOrEmpty(bug.JiraBugReference))
@@ -75,6 +115,24 @@
                                 <a href="@($"{jiraBaseUrl?.TrimEnd('/')}/browse/{bug.JiraBugReference}")" target="_blank" class="text-decoration-none">
                                     @bug.JiraBugReference
                                 </a>
+                            </div>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(bug.AzureDevOpsBugReference))
+                    {
+                        <div class="card border-primary mb-4">
+                            <div class="card-body py-2 px-3 d-flex align-items-center">
+                                <span class="material-symbols-outlined text-primary me-2">link</span>
+                                <span class="body-md fw-bold me-2">Azure DevOps Work Item:</span>
+                                @if (!string.IsNullOrEmpty(adoWorkItemUrl))
+                                {
+                                    <a href="@adoWorkItemUrl" target="_blank" class="text-decoration-none">#@bug.AzureDevOpsBugReference</a>
+                                }
+                                else
+                                {
+                                    <span>#@bug.AzureDevOpsBugReference</span>
+                                }
                             </div>
                         </div>
                     }
@@ -230,11 +288,15 @@
     private long maxFileSize = 1024 * 1024 * 10; // 10MB
     
     private bool isCreated = false;
-    private bool canCreateJiraBug = false;
-    private bool isCreatingJiraBug = false;
-    private string? jiraBugError;
+    private bool isSyncingExternal = false;
+    private string? externalSyncError;
+    private string? externalSyncWarning;
     private string? jiraBaseUrl;
+    private string? adoWorkItemUrl;
     private string jiraProjectOrIssueKey = "";
+    private string adoTargetReference = "";
+    private List<IssueTrackerType> availableTrackers = new();
+    private IssueTrackerType selectedTracker = IssueTrackerType.None;
 
     protected override async Task OnInitializedAsync()
     {
@@ -269,26 +331,19 @@
 
         if (selectedFiles.Any())
         {
-            var uploadsFolder = Path.Combine(Environment.WebRootPath, "uploads", "bugs", bug.Id.ToString());
-            if (!Directory.Exists(uploadsFolder))
-            {
-                Directory.CreateDirectory(uploadsFolder);
-            }
-
             foreach (var file in selectedFiles)
             {
-                var fileName = file.Name;
-                var filePath = Path.Combine("uploads", "bugs", bug.Id.ToString(), fileName);
-                var fullPath = Path.Combine(Environment.WebRootPath, filePath);
+                var safeFileName = Path.GetFileName(file.Name);
+                var relativePath = $"bugs/{bug.Id}/{Guid.NewGuid():N}_{safeFileName}";
 
-                await using FileStream fs = new(fullPath, FileMode.Create);
-                await file.OpenReadStream(maxFileSize).CopyToAsync(fs);
+                await using var readStream = file.OpenReadStream(maxFileSize);
+                var storedPath = await FileStorage.SaveAsync(relativePath, readStream, file.ContentType);
 
                 bug.Attachments.Add(new BugAttachment
                 {
                     BugId = bug.Id,
-                    FileName = fileName,
-                    FilePath = filePath,
+                    FileName = safeFileName,
+                    FilePath = storedPath,
                     ContentType = file.ContentType,
                     FileSize = file.Size
                 });
@@ -299,32 +354,51 @@
 
         isCreated = true;
 
-        if (bug.ProjectId.HasValue)
+        var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+        bool jiraReady = settings?.IsJiraConfigured() ?? false;
+        bool adoReady = settings?.IsAzureDevOpsConfigured() ?? false;
+        availableTrackers.Clear();
+
+        TestProject? project = bug.ProjectId.HasValue
+            ? await DbContext.TestProjects.FindAsync(bug.ProjectId.Value)
+            : null;
+        bug.Project = project;
+
+        var projectTracker = project?.GetEffectiveIssueTracker() ?? IssueTrackerType.None;
+
+        if (projectTracker == IssueTrackerType.Jira && jiraReady)
         {
-            var project = await DbContext.TestProjects.FindAsync(bug.ProjectId.Value);
-            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
-            if (settings != null && !string.IsNullOrWhiteSpace(settings.JiraApiToken) && !string.IsNullOrWhiteSpace(settings.JiraBaseUrl))
-            {
-                canCreateJiraBug = true;
-                jiraProjectOrIssueKey = project?.JiraReference ?? "";
-                bug.Project = project; // For the Jira create method
-            }
+            availableTrackers.Add(IssueTrackerType.Jira);
+            selectedTracker = IssueTrackerType.Jira;
+            jiraProjectOrIssueKey = project?.JiraReference ?? "";
         }
-        else
+        else if (projectTracker == IssueTrackerType.AzureDevOps && adoReady)
         {
-            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
-            if (settings != null && !string.IsNullOrWhiteSpace(settings.JiraApiToken) && !string.IsNullOrWhiteSpace(settings.JiraBaseUrl))
+            availableTrackers.Add(IssueTrackerType.AzureDevOps);
+            selectedTracker = IssueTrackerType.AzureDevOps;
+            adoTargetReference = !string.IsNullOrWhiteSpace(project?.AzureDevOpsReference)
+                ? project!.AzureDevOpsReference!
+                : (project?.AzureDevOpsProject ?? settings?.AzureDevOpsDefaultProject ?? "");
+        }
+        else if (projectTracker == IssueTrackerType.None)
+        {
+            if (jiraReady) availableTrackers.Add(IssueTrackerType.Jira);
+            if (adoReady) availableTrackers.Add(IssueTrackerType.AzureDevOps);
+
+            if (availableTrackers.Any())
             {
-                canCreateJiraBug = true;
-                jiraProjectOrIssueKey = "";
+                selectedTracker = availableTrackers[0];
+                jiraProjectOrIssueKey = project?.JiraReference ?? "";
+                adoTargetReference = project?.AzureDevOpsProject ?? settings?.AzureDevOpsDefaultProject ?? "";
             }
         }
     }
 
     private async Task CreateJiraBug()
     {
-        isCreatingJiraBug = true;
-        jiraBugError = null;
+        isSyncingExternal = true;
+        externalSyncError = null;
+        externalSyncWarning = null;
         try
         {
             var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
@@ -332,20 +406,52 @@
 
             string newJiraKey = await JiraService.CreateBugAsync(bug, jiraProjectOrIssueKey, settings);
             bug.JiraBugReference = newJiraKey;
-            
-            // Save to database
+
             DbContext.Bugs.Update(bug);
             await DbContext.SaveChangesAsync();
-            
-            canCreateJiraBug = false; // Hide button once created
         }
         catch (Exception ex)
         {
-            jiraBugError = ex.Message;
+            externalSyncError = ex.Message;
         }
         finally
         {
-            isCreatingJiraBug = false;
+            isSyncingExternal = false;
+        }
+    }
+
+    private async Task CreateAdoBug()
+    {
+        isSyncingExternal = true;
+        externalSyncError = null;
+        externalSyncWarning = null;
+        try
+        {
+            var settings = await DbContext.AppSettings.FirstOrDefaultAsync();
+            if (settings == null) return;
+
+            var result = await AzureDevOpsService.CreateBugAsync(
+                bug,
+                adoTargetReference,
+                settings,
+                bug.Project?.AzureDevOpsProject,
+                bug.Project?.AzureDevOpsWorkItemType);
+
+            bug.AzureDevOpsBugReference = result.Reference;
+            bug.AzureDevOpsProject = result.Project;
+            adoWorkItemUrl = result.WebUrl;
+            externalSyncWarning = result.Warning;
+
+            DbContext.Bugs.Update(bug);
+            await DbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            externalSyncError = ex.Message;
+        }
+        finally
+        {
+            isSyncingExternal = false;
         }
     }
 }

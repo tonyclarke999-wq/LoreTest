@@ -10,6 +10,7 @@
 @inject NavigationManager NavigationManager
 @inject IStringLocalizer<SharedResource> L
 @inject IJSRuntime JS
+@inject LoreTest.Utilities.AzureDevOpsIntegrationService AzureDevOpsService
 @using System.Text
 @attribute [Authorize]
 
@@ -43,6 +44,23 @@ else
                     else
                     {
                         <span class="body-sm fw-bold">@project.JiraReference</span>
+                    }
+                </div>
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(project.AzureDevOpsReference))
+        {
+            <div class="card bg-light border-0">
+                <div class="card-body py-2 px-3 d-flex align-items-center">
+                    <span class="material-symbols-outlined small me-2 text-primary">link</span>
+                    <span class="label-caps me-2">Azure DevOps:</span>
+                    @if (!string.IsNullOrWhiteSpace(adoUrl))
+                    {
+                        <a href="@adoUrl" target="_blank" class="body-sm fw-bold text-decoration-none">#@project.AzureDevOpsReference</a>
+                    }
+                    else
+                    {
+                        <span class="body-sm fw-bold">#@project.AzureDevOpsReference</span>
                     }
                 </div>
             </div>
@@ -143,6 +161,7 @@ else
     private bool canEdit = false;
     private bool canCreateRun = false;
     private string? jiraUrl;
+    private string? adoUrl;
 
     [Inject]
     private IDbContextFactory<ApplicationDbContext> DbFactory { get; set; } = default!;
@@ -175,14 +194,13 @@ else
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(project.JiraReference))
+        if (!string.IsNullOrWhiteSpace(project.JiraReference) || !string.IsNullOrWhiteSpace(project.AzureDevOpsReference))
         {
             var settings = await dbContext.AppSettings.FirstOrDefaultAsync();
-            if (settings != null && !string.IsNullOrWhiteSpace(settings.JiraBaseUrl))
+            if (!string.IsNullOrWhiteSpace(project.JiraReference) && settings != null && !string.IsNullOrWhiteSpace(settings.JiraBaseUrl))
             {
                 var baseUrl = settings.JiraBaseUrl.TrimEnd('/');
-                
-                // If the user already pasted a full URL, use it as is.
+
                 if (Uri.TryCreate(project.JiraReference, UriKind.Absolute, out _))
                 {
                     jiraUrl = project.JiraReference;
@@ -191,6 +209,11 @@ else
                 {
                     jiraUrl = $"{baseUrl}/browse/{project.JiraReference}";
                 }
+            }
+
+            if (!string.IsNullOrWhiteSpace(project.AzureDevOpsReference) && settings != null)
+            {
+                adoUrl = AzureDevOpsService.BuildWebUrl(project.AzureDevOpsReference, settings, project.AzureDevOpsProject);
             }
         }
     }
