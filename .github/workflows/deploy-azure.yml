@@ -48,4 +48,5 @@ jobs:
             entraClientSecret=${{ secrets.ENTRA_CLIENT_SECRET }}
 
       - name: Print deployed URL
-        run: echo "LoreTest Azure URL: ${{ steps.deploy.outputs.appUrl }}"
+        run: |
+          echo "LoreTest Azure URL: ${{ steps.deploy.outputs.appUrl }}"
