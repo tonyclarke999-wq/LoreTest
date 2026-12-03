@@ -392,3 +392,19 @@ public class TestProjectDto
     public string Description { get; set; }
 }
 ```
+
+
+---
+
+## v0.8.0 Additions: Issue Tracker Sync, Attachments & Health
+
+### Bug Issue Tracker Sync (Jira & Azure DevOps)
+- **`POST /api/bugs/{id}/sync/push?tracker=Jira|AzureDevOps`** *(JWT Bearer)*: Pushes the bug's current title, description/repro steps, priority, severity, and status (best-effort transition with graceful fallback warning) to its linked Jira ticket or Azure DevOps work item.
+- **`POST /api/bugs/{id}/sync/pull?tracker=Jira|AzureDevOps`** *(JWT Bearer)*: Pulls the latest fields and status from the linked Jira ticket or Azure DevOps work item, persists changes to LoreTest, and returns the updated `BugDto`.
+- **`POST /api/bugs`** *(CreateBugDto)* also supports optional `syncToAzureDevOps`, `azureDevOpsProjectOrWorkItemReference`, and `azureDevOpsWorkItemType` fields.
+
+### Authenticated Bug Attachments
+- **`GET /api/attachments/{id}`** *(ASP.NET Core Identity Cookie or JWT Bearer)*: Streams a bug attachment from the configured `IFileStorageService` (`Local` disk or private `AzureBlob` container) with its original filename and MIME type.
+
+### Health Probe
+- **`GET /health`** *(Anonymous)*: Returns `200 OK` with `{"status":"Healthy"}` for Azure Container Apps, App Service, and Docker health checks.

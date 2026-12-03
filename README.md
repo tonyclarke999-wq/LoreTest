@@ -1,6 +1,6 @@
-# LoreTest - Collaborative QA Testing Platform (v0.7.2)
+# LoreTest - Collaborative QA Testing Platform (v0.8.0)
 
-LoreTest is a modern, web-based platform designed for managing test projects, suites, and cases with integrated bug tracking and Jira support.
+LoreTest is a modern, web-based platform designed for managing test projects, suites, and cases with integrated bug tracking, **Jira** and **Azure DevOps** sync, and single-image deployment to **Standalone Docker** or **Azure Free Tier**.
 
 📊 **Automated Test Reports**: View live Allure test execution results at [GitHub Pages](https://tonyclarke999-wq.github.io/LoreTest/).  
 🔍 **Playwright Trace Viewer**: Inspect test step traces and recordings using [Playwright Trace Viewer](https://trace.playwright.dev/).  
@@ -49,6 +49,35 @@ volumes:
    docker compose up -d
    ```
 3. Open your browser and navigate to `http://localhost:5000`.
+
+---
+
+## ☁️ Multi-Target Deployment (Standalone Docker vs. Azure Free Tier)
+
+LoreTest ships as **one container image** (`ghcr.io/tonyclarke999-wq/loretest`) that runs identically across **Standalone Docker** and **Azure** — hosting, database, storage, secrets, and SSO are selected purely via environment variables:
+
+| Environment Variable | Standalone Docker (Default) | Azure Free Tier |
+|---|---|---|
+| `Database__Provider` | `PostgreSql` | `SqlServer` *(Azure SQL Always-Free)* |
+| `Storage__Provider` | `Local` | `AzureBlob` *(private Blob container)* |
+| `Storage__Local__RootPath` | `/app/data/uploads` | *(unused)* |
+| `Storage__AzureBlob__ConnectionString` | *(unused)* | Storage account connection string |
+| `Hosting__BehindReverseProxy` | `false` | `true` *(enables `UseForwardedHeaders`)* |
+| `Hosting__DisableHttpsRedirection` | `false` / `true` | `true` *(TLS terminated at ingress)* |
+| `Azure__KeyVaultUri` | *(empty — uses env vars)* | Optional `https://<vault>.vault.azure.net/` |
+| `Authentication__EntraId__Enabled` | `false` | Optional `true` *(adds Microsoft SSO)* |
+
+### Target 1 — Standalone Docker (`deploy/standalone/`)
+1. Copy `deploy/standalone/.env.example` to `deploy/standalone/.env` and set `POSTGRES_PASSWORD` and `JWT_SECRET`.
+2. Start LoreTest + PostgreSQL 16:
+   ```bash
+   docker compose -f deploy/standalone/docker-compose.yml up -d
+   ```
+
+### Target 2 — Azure Free Tier (`deploy/azure/`)
+Provisions **Azure Container Apps** (Consumption, scale-to-zero), **Azure SQL Database** (Always-Free Serverless with AutoPause), **Azure Blob Storage** (private `bug-attachments` container), and optional **Key Vault** + **Entra ID SSO** using Bicep.
+- See **[deploy/azure/README.md](deploy/azure/README.md)** for Azure CLI (`az deployment group create`) and GitHub Actions OIDC setup (`.github/workflows/deploy-azure.yml`).
+- **Health probe**: `GET /health` returns `200 {"status":"Healthy"}`.
 
 ---
 
