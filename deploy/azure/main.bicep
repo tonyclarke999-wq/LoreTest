@@ -1,6 +1,9 @@
 @description('Azure region for all resources')
 param location string = resourceGroup().location
 
+@description('Azure region for Azure SQL Server (override if primary region restricts SQL provisioning)')
+param sqlLocation string = 'swedencentral'
+
 @description('Base prefix used to name Azure resources (lowercase alphanumeric, 3-12 chars)')
 @minLength(3)
 @maxLength(12)
@@ -37,7 +40,7 @@ var uniqueSuffix = uniqueString(resourceGroup().id)
 var logAnalyticsName = '${appPrefix}-logs-${uniqueSuffix}'
 var containerAppEnvName = '${appPrefix}-env-${uniqueSuffix}'
 var containerAppName = '${appPrefix}-app'
-var sqlServerName = '${appPrefix}-sql-${uniqueSuffix}'
+var sqlServerName = '${appPrefix}-sql-${uniqueString(resourceGroup().id, sqlLocation)}'
 var sqlDbName = 'loretest'
 var storageAccountName = toLower(take('${appPrefix}st${uniqueSuffix}', 24))
 var keyVaultName = take('${appPrefix}-kv-${uniqueSuffix}', 24)
@@ -98,7 +101,7 @@ resource attachmentsContainer 'Microsoft.Storage/storageAccounts/blobServices/co
 
 resource sqlServer 'Microsoft.Sql/servers@2023-08-01-preview' = {
   name: sqlServerName
-  location: location
+  location: sqlLocation
   properties: {
     administratorLogin: sqlAdminLogin
     administratorLoginPassword: sqlAdminPassword
@@ -120,7 +123,7 @@ resource allowAzureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01-prev
 resource sqlDatabase 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
   parent: sqlServer
   name: sqlDbName
-  location: location
+  location: sqlLocation
   sku: {
     name: 'GP_S_Gen5'
     tier: 'GeneralPurpose'

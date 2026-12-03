@@ -12,6 +12,10 @@ on:
         required: false
         type: boolean
         default: false
+      sql_location:
+        description: 'Azure region for Azure SQL Server (e.g. swedencentral, northeurope, westeurope)'
+        required: false
+        default: 'swedencentral'
 
 permissions:
   id-token: write
@@ -33,19 +37,38 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Deploy LoreTest Bicep stack
-        uses: azure/arm-deploy@v2
         id: deploy
-        with:
-          resourceGroupName: ${{ secrets.AZURE_RESOURCE_GROUP }}
-          template: ./deploy/azure/main.bicep
-          parameters: >-
-            containerImage=ghcr.io/${{ github.repository }}:${{ inputs.image_tag }}
-            sqlAdminPassword=${{ secrets.AZURE_SQL_ADMIN_PASSWORD }}
-            jwtSecret=${{ secrets.LORETEST_JWT_SECRET }}
-            enableKeyVault=${{ inputs.enable_key_vault }}
-            entraTenantId=${{ secrets.ENTRA_TENANT_ID }}
-            entraClientId=${{ secrets.ENTRA_CLIENT_ID }}
-            entraClientSecret=${{ secrets.ENTRA_CLIENT_SECRET }}
+        env:
+          RG: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          CONTAINER_IMAGE: ghcr.io/${{ github.repository }}:${{ inputs.image_tag }}
+          SQL_ADMIN_PASSWORD: ${{ secrets.AZURE_SQL_ADMIN_PASSWORD }}
+          JWT_SECRET: ${{ secrets.LORETEST_JWT_SECRET }}
+          ENABLE_KEY_VAULT: ${{ inputs.enable_key_vault }}
+          SQL_LOCATION: ${{ inputs.sql_location }}
+          ENTRA_TENANT_ID: ${{ secrets.ENTRA_TENANT_ID }}
+          ENTRA_CLIENT_ID: ${{ secrets.ENTRA_CLIENT_ID }}
+          ENTRA_CLIENT_SECRET: ${{ secrets.ENTRA_CLIENT_SECRET }}
+        run: |
+          CONTAINER_IMAGE="${CONTAINER_IMAGE,,}"
+          PARAMS=(
+            "containerImage=$CONTAINER_IMAGE"
+            "sqlAdminPassword=$SQL_ADMIN_PASSWORD"
+            "jwtSecret=$JWT_SECRET"
+            "enableKeyVault=$ENABLE_KEY_VAULT"
+            "sqlLocation=${SQL_LOCATION:-swedencentral}"
+          )
+          if [ -n "$ENTRA_TENANT_ID" ]; then PARAMS+=("entraTenantId=$ENTRA_TENANT_ID"); fi
+          if [ -n "$ENTRA_CLIENT_ID" ]; then PARAMS+=("entraClientId=$ENTRA_CLIENT_ID"); fi
+          if [ -n "$ENTRA_CLIENT_SECRET" ]; then PARAMS+=("entraClientSecret=$ENTRA_CLIENT_SECRET"); fi
+
+          APP_URL=$(az deployment group create \
+            --resource-group "$RG" \
+            --template-file ./deploy/azure/main.bicep \
+            --parameters "${PARAMS[@]}" \
+            --query "properties.outputs.appUrl.value" \
+            -o tsv)
+
+          echo "appUrl=$APP_URL" >> "$GITHUB_OUTPUT"
 
       - name: Print deployed URL
         run: |
