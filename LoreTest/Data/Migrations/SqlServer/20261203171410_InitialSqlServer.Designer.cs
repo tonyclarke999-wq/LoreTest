@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace LoreTest.Data.Migrations.SqlServer
 {
     [DbContext(typeof(SqlServerApplicationDbContext))]
-    [Migration("20261203110708_InitialSqlServer")]
+    [Migration("20261203171410_InitialSqlServer")]
     partial class InitialSqlServer
     {
         /// <inheritdoc />
@@ -1111,7 +1111,7 @@ namespace LoreTest.Data.Migrations.SqlServer
                     b.HasOne("LoreTest.Data.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("StartedByUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("LoreTest.Data.TestProject", "Project")
@@ -1123,7 +1123,7 @@ namespace LoreTest.Data.Migrations.SqlServer
                     b.HasOne("LoreTest.Data.TestSuite", "TestSuite")
                         .WithMany()
                         .HasForeignKey("TestSuiteId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Project");

@@ -1108,7 +1108,7 @@ namespace LoreTest.Data.Migrations.SqlServer
                     b.HasOne("LoreTest.Data.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("StartedByUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("LoreTest.Data.TestProject", "Project")
@@ -1120,7 +1120,7 @@ namespace LoreTest.Data.Migrations.SqlServer
                     b.HasOne("LoreTest.Data.TestSuite", "TestSuite")
                         .WithMany()
                         .HasForeignKey("TestSuiteId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Project");

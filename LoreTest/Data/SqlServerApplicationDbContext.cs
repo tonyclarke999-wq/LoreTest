@@ -31,6 +31,18 @@ namespace LoreTest.Data
                 .HasForeignKey(a => a.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            builder.Entity<TestRun>()
+                .HasOne(r => r.TestSuite)
+                .WithMany()
+                .HasForeignKey(r => r.TestSuiteId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<TestRun>()
+                .HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.StartedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             builder.Entity<TestRunCaseResult>()
                 .HasOne(r => r.TestCase)
                 .WithMany()

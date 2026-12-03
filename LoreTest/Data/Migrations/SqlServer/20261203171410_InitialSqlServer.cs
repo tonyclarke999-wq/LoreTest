@@ -483,7 +483,7 @@ namespace LoreTest.Data.Migrations.SqlServer
                         column: x => x.StartedByUserId,
                         principalTable: "AspNetUsers",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_TestRuns_TestProjects_TestProjectId",
                         column: x => x.TestProjectId,
@@ -495,7 +495,7 @@ namespace LoreTest.Data.Migrations.SqlServer
                         column: x => x.TestSuiteId,
                         principalTable: "TestSuites",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
