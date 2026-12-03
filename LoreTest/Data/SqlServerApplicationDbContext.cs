@@ -1,7 +1,9 @@
 #nullable enable
 using System;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.Options;
 
 namespace LoreTest.Data
 {
@@ -47,16 +49,24 @@ namespace LoreTest.Data
     {
         public SqlServerApplicationDbContext CreateDbContext(string[] args)
         {
-            var optionsBuilder = new DbContextOptionsBuilder<SqlServerApplicationDbContext>();
-            optionsBuilder.UseSqlServer(
-                "Server=(localdb)\\mssqllocaldb;Database=LoreTestDesign;Trusted_Connection=True;TrustServerCertificate=True;");
+            var identityOptions = Options.Create(new IdentityOptions
+            {
+                Stores = { SchemaVersion = IdentitySchemaVersions.Version3 }
+            });
+            var designTimeServices = new DesignTimeServiceProvider(identityOptions);
 
-            return new SqlServerApplicationDbContext(optionsBuilder.Options, new EmptyServiceProvider());
+            var optionsBuilder = new DbContextOptionsBuilder<SqlServerApplicationDbContext>();
+            optionsBuilder
+                .UseSqlServer("Server=(localdb)\\mssqllocaldb;Database=LoreTestDesign;Trusted_Connection=True;TrustServerCertificate=True;")
+                .UseApplicationServiceProvider(designTimeServices);
+
+            return new SqlServerApplicationDbContext(optionsBuilder.Options, designTimeServices);
         }
 
-        private sealed class EmptyServiceProvider : IServiceProvider
+        private sealed class DesignTimeServiceProvider(IOptions<IdentityOptions> identityOptions) : IServiceProvider
         {
-            public object? GetService(Type serviceType) => null;
+            public object? GetService(Type serviceType) =>
+                serviceType == typeof(IOptions<IdentityOptions>) ? identityOptions : null;
         }
     }
 }

@@ -64,6 +64,10 @@ namespace LoreTest.Tests
                 .Build();
 
             var services = new ServiceCollection();
+            services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Stores.SchemaVersion = Microsoft.AspNetCore.Identity.IdentitySchemaVersions.Version3;
+            }).AddEntityFrameworkStores<ApplicationDbContext>();
             services.AddLoreTestDatabase(config);
             using var provider = services.BuildServiceProvider();
 
@@ -86,6 +90,10 @@ namespace LoreTest.Tests
                 .Build();
 
             var services = new ServiceCollection();
+            services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Stores.SchemaVersion = Microsoft.AspNetCore.Identity.IdentitySchemaVersions.Version3;
+            }).AddEntityFrameworkStores<ApplicationDbContext>();
             services.AddLoreTestDatabase(config);
             using var provider = services.BuildServiceProvider();
 
@@ -94,6 +102,44 @@ namespace LoreTest.Tests
 
             Assert.AreEqual(typeof(ApplicationDbContext), db.GetType());
             Assert.IsTrue(db.Database.IsNpgsql());
+        }
+
+        [TestMethod]
+        public void SqlServerApplicationDbContext_HasNoPendingModelChanges()
+        {
+            var services = new ServiceCollection();
+            services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Stores.SchemaVersion = Microsoft.AspNetCore.Identity.IdentitySchemaVersions.Version3;
+            }).AddEntityFrameworkStores<ApplicationDbContext>();
+
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Database:Provider"] = "SqlServer",
+                    ["ConnectionStrings:DefaultConnection"] = "Server=(localdb)\\mssqllocaldb;Database=LoreTestPendingCheck;Trusted_Connection=True;"
+                })
+                .Build();
+            services.AddLoreTestDatabase(config);
+
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+            if (db.Database.HasPendingModelChanges())
+            {
+                var differ = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsModelDiffer>(db);
+                var migrationsAssembly = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsAssembly>(db);
+                var runtimeInitializer = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Infrastructure.IModelRuntimeInitializer>(db);
+                var designTimeModel = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>(db).Model;
+                var snapshotModel = migrationsAssembly.ModelSnapshot?.Model;
+                if (snapshotModel != null)
+                {
+                    snapshotModel = runtimeInitializer.Initialize(snapshotModel);
+                }
+                var diffs = differ.GetDifferences(snapshotModel?.GetRelationalModel(), designTimeModel.GetRelationalModel());
+                Assert.Fail($"Pending model changes ({diffs.Count}): " + string.Join("; ", diffs.Select(d => d.GetType().Name + ":" + d.ToString())));
+            }
         }
     }
 }

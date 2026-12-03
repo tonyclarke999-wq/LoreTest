@@ -2,7 +2,7 @@
 param location string = resourceGroup().location
 
 @description('Azure region for Azure SQL Server (override if primary region restricts SQL provisioning)')
-param sqlLocation string = 'northeurope'
+param sqlLocation string = 'swedencentral'
 
 @description('Base prefix used to name Azure resources (lowercase alphanumeric, 3-12 chars)')
 @minLength(3)
